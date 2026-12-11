@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
@@ -22,7 +22,7 @@ sealed class RobloxTools : Form {
     const string FocusHint = "트레이로 숨긴 뒤 Alt+Tab으로 Roblox를 선택하거나 게임 화면을 클릭하세요. Roblox가 활성 창일 때만 자동 점프합니다.";
     const string Help = "1. 게임에 입장한 뒤 자동 점프를 켜고 Roblox 게임 화면을 클릭하세요.\n\n" +
         "2. Roblox가 프로그램 최상단의 활성 창이어야 점프합니다. 가림막을 켜기 전에 캐릭터가 실제로 점프하는지 직접 확인하세요. 다른 창을 클릭하거나 Windows를 잠그면 입력은 멈춥니다.\n\n" +
-        "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 점으로 이동하고 오른쪽 아래 점으로 크기를 조절하세요. 이동 모드를 끄면 점이 사라집니다.\n\n" +
+        "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 원을 끌어 이동하고 오른쪽 아래 빗금을 끌어 크기를 조절하세요. 이동 모드를 끄면 손잡이가 숨겨집니다.\n\n" +
         "4. " + FocusHint + " 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
 
     RobloxTools() {
@@ -33,13 +33,19 @@ sealed class RobloxTools : Form {
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
+        BackColor = SystemColors.Control;
         var layout = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(16) };
+            WrapContents = false, Padding = new Padding(18) };
         var help = new Button { Text = "사용법 도움말", AutoSize = true };
         help.Click += delegate { MessageBox.Show(this, Help, "사용법", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         var hide = new Button { Text = "트레이로 숨기기", AutoSize = true };
         hide.Click += delegate { HideToTray(); };
-        layout.Controls.AddRange(new Control[] { jump, status, cover, move, help, hide });
+        var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        actions.Controls.AddRange(new Control[] { hide, help });
+        var gripHint = new Label { Text = "왼쪽 위 원을 끌어 이동 · 오른쪽 아래 빗금으로 크기 조절", AutoSize = true };
+        layout.Controls.Add(Section("자동 점프", jump, status));
+        layout.Controls.Add(Section("화면 가림막", cover, move, gripHint));
+        layout.Controls.Add(actions);
         Controls.Add(layout);
         move.CheckedChanged += delegate { blind.MoveMode = move.Checked; blind.Invalidate(); };
         jump.CheckedChanged += delegate { nextJump = 0; status.Text = jump.Checked ? "게임 창 활성화 대기" : "자동 점프 꺼짐"; };
@@ -57,6 +63,15 @@ sealed class RobloxTools : Form {
         };
         timer.Tick += Tick;
         timer.Start();
+    }
+    static Control Section(string title, params Control[] items) {
+        var panel = new FlowLayoutPanel { AutoSize = true, MinimumSize = new Size(390, 0),
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = SystemColors.Window,
+            ForeColor = SystemColors.WindowText, Padding = new Padding(14), Margin = new Padding(0, 0, 0, 10) };
+        panel.Controls.Add(new Label { Text = title, AutoSize = true, Font = new Font("Malgun Gothic", 13, FontStyle.Bold),
+            Margin = new Padding(2, 0, 2, 8) });
+        panel.Controls.AddRange(items);
+        return panel;
     }
     void HideToTray() {
         if (!Visible) return;

@@ -19,6 +19,7 @@ public class BlindWindow : Form {
         return window != IntPtr.Zero && desktops.IsWindowOnCurrentVirtualDesktop(window, out current) == 0 && current;
     }
     public bool MoveMode = true;
+    public BlindWindow() { ResizeRedraw = true; }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams {
         get {
@@ -30,8 +31,12 @@ public class BlindWindow : Form {
     protected override void OnPaint(PaintEventArgs e) {
         base.OnPaint(e);
         if (!MoveMode) return;
-        e.Graphics.FillRectangle(Brushes.DimGray, 2, 2, 3, 3);
-        e.Graphics.FillRectangle(Brushes.DimGray, ClientSize.Width-5, ClientSize.Height-5, 3, 3);
+        e.Graphics.FillEllipse(Brushes.Silver, 4, 4, 16, 16);
+        int x = ClientSize.Width - 5, y = ClientSize.Height - 5;
+        using (var pen = new Pen(Color.Silver, 2)) {
+            for (int length = 4; length <= 16; length += 6)
+                e.Graphics.DrawLine(pen, x-length, y, x, y-length);
+        }
     }
     protected override void WndProc(ref Message m) {
         base.WndProc(ref m);
@@ -39,8 +44,9 @@ public class BlindWindow : Form {
         int xy = unchecked((int)m.LParam.ToInt64());
         var p = PointToClient(new Point((short)xy, (short)(xy >> 16)));
         if (!ClientRectangle.Contains(p)) return;
-        if (p.X < 16 && p.Y < 16) m.Result = (IntPtr)2; // HTCAPTION
-        else if (p.X >= ClientSize.Width-16 && p.Y >= ClientSize.Height-16)
+        int grip = Math.Min(36, Math.Min(ClientSize.Width, ClientSize.Height) / 2);
+        if (p.X < grip && p.Y < grip) m.Result = (IntPtr)2; // HTCAPTION
+        else if (p.X >= ClientSize.Width-grip && p.Y >= ClientSize.Height-grip)
             m.Result = (IntPtr)17; // HTBOTTOMRIGHT
     }
 }
