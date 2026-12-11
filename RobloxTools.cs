@@ -3,9 +3,11 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
+using System.Net;
+using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
@@ -37,6 +39,12 @@ sealed class RobloxTools : Form {
     };
     readonly Timer timer = new Timer { Interval = 200 };
     readonly NotifyIcon tray = new NotifyIcon();
+    readonly NotifyIcon updateNotice = new NotifyIcon { Icon = SystemIcons.Information };
+    readonly Timer updateTimer = new Timer { Interval = 6 * 60 * 60 * 1000 };
+    readonly ToolStripMenuItem updateLink = new ToolStripMenuItem { Visible = false };
+    const string ReleasePage = "https://github.com/YoungsikMoon/roblox-jump-blind/releases/latest";
+    Version notifiedVersion = typeof(RobloxTools).Assembly.GetName().Version;
+    bool checkingUpdate;
     readonly Random random = new Random();
     readonly Stopwatch clock = Stopwatch.StartNew();
     long nextJump;
@@ -114,6 +122,10 @@ sealed class RobloxTools : Form {
         };
         var menu = new ContextMenuStrip();
         menu.Items.Add("창 열기", null, delegate { RestoreWindow(); });
+        menu.Items.Add(updateLink);
+        updateLink.Click += delegate { OpenRelease(); };
+        updateNotice.BalloonTipClicked += delegate { OpenRelease(); };
+        updateNotice.MouseClick += delegate(object sender, MouseEventArgs e) { if (e.Button == MouseButtons.Left) OpenRelease(); };
         menu.Items.Add("프로그램 종료", null, delegate { Application.Exit(); });
         tray.Icon = off;
         tray.Text = status.Text;
@@ -129,6 +141,43 @@ sealed class RobloxTools : Form {
         };
         timer.Tick += Tick;
         timer.Start();
+    }
+    void OpenRelease() {
+        updateNotice.Visible = false;
+        try { Process.Start(new ProcessStartInfo(ReleasePage) { UseShellExecute = true }); }
+        catch (System.ComponentModel.Win32Exception) { MessageBox.Show("브라우저에서 다음 주소를 열어 주세요.\n" + ReleasePage, "최신 릴리즈"); }
+    }
+    static Version ParseRelease(string json) {
+        var fields = new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(json);
+        object tag;
+        Version version;
+        if (fields == null || !fields.TryGetValue("tag_name", out tag) || !(tag is string) ||
+            !Version.TryParse(((string)tag).TrimStart('v','V'), out version)) return null;
+        return new Version(version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
+    }
+    async void CheckUpdate(object sender, EventArgs e) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        try {
+            using (var client = new WebClient()) {
+                client.Headers[HttpRequestHeader.UserAgent] = "RobloxJumpBlind/" + typeof(RobloxTools).Assembly.GetName().Version;
+                var json = await client.DownloadStringTaskAsync(new Uri("https://api.github.com/repos/YoungsikMoon/roblox-jump-blind/releases/latest"));
+                if (!IsDisposed && !Disposing) NotifyUpdate(ParseRelease(json));
+            }
+        } catch (WebException) { /* Offline or rate limited; retry on the next scheduled check. */ }
+          catch (ArgumentException) { /* Unexpected release metadata. */ }
+          catch (InvalidOperationException) { /* Invalid or incomplete response. */ }
+        finally { checkingUpdate = false; }
+    }
+    void NotifyUpdate(Version latest) {
+        if (latest == null || latest <= notifiedVersion) return;
+        notifiedVersion = latest;
+        string title = "새 버전 v" + latest.ToString(latest.Revision == 0 ? 3 : 4);
+        updateLink.Text = title + " · GitHub에서 보기";
+        updateLink.Visible = true;
+        updateNotice.Text = title;
+        updateNotice.Visible = true;
+        updateNotice.ShowBalloonTip(8000, title, "클릭하면 GitHub 최신 릴리즈 페이지를 엽니다.", ToolTipIcon.Info);
     }
     static Control Section(string title, params Control[] items) {
         var panel = new FlowLayoutPanel { AutoSize = true, MinimumSize = new Size(390, 0),
@@ -230,7 +279,7 @@ sealed class RobloxTools : Form {
         if (blind.Visible != show) blind.Visible = show;
     }
     protected override void Dispose(bool disposing) {
-        if (disposing && !IsDisposed) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); tips.Dispose(); off.Dispose(); on.Dispose(); waiting.Dispose(); errorIcon.Dispose(); }
+        if (disposing && !IsDisposed) { updateTimer.Dispose(); updateNotice.Dispose(); timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); tips.Dispose(); off.Dispose(); on.Dispose(); waiting.Dispose(); errorIcon.Dispose(); }
         base.Dispose(disposing);
     }
     [STAThread] static int Main(string[] args) {
@@ -250,6 +299,13 @@ sealed class RobloxTools : Form {
             }
             using (var ui = new RobloxTools(signal)) {
             if (test) {
+                ui.NotifyUpdate(ParseRelease("{\"tag_name\":\"v1.5.0\"}"));
+                if (ui.updateNotice.Visible || ParseRelease("{\"tag_name\":\"v2.0.0-beta\"}") != null) return 8;
+                ui.NotifyUpdate(ParseRelease("{\"tag_name\":\"v1.10.0\"}"));
+                if (!ui.updateNotice.Visible || !ui.updateLink.Text.Contains("1.10.0")) return 9;
+                ui.updateNotice.Visible = false;
+                ui.NotifyUpdate(new Version(1,10,0,0));
+                if (ui.updateNotice.Visible) return 10;
                 ui.move.Checked = false;
                 ui.Show();
                 ui.HideToTray();
@@ -278,6 +334,10 @@ sealed class RobloxTools : Form {
                 ui.Tick(null, EventArgs.Empty);
                 return ui.Visible && !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && ui.tray.Icon == ui.off && !ui.jump.Checked ? 0 : 1;
             }
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            ui.Shown += ui.CheckUpdate;
+            ui.updateTimer.Tick += ui.CheckUpdate;
+            ui.updateTimer.Start();
             Application.Run(ui);
             }
         }
