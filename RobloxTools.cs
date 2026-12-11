@@ -5,13 +5,31 @@ using System.Windows.Forms;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
     readonly CheckBox move = new CheckBox { Text = "가림막 이동 및 크기 조절", Checked = true, AutoSize = true };
-    readonly Label status = new Label { Text = "자동 점프 꺼짐", AutoSize = true };
-    readonly Label coverStatus = new Label { Text = "가림막 꺼짐", AutoSize = true };
+    readonly Label status = new Label { Text = "OFF", ForeColor = Color.Firebrick, AutoSize = true };
+    readonly Label coverStatus = new Label { Text = "OFF", ForeColor = Color.Firebrick, AutoSize = true };
+    readonly ToolTip tips = new ToolTip { AutoPopDelay = 15000 };
+    readonly Icon off = MakeIcon(Color.Firebrick, "−"), on = MakeIcon(Color.SeaGreen, "▶"),
+        waiting = MakeIcon(Color.DarkGoldenrod, "Ⅱ"), errorIcon = MakeIcon(Color.Firebrick, "!");
+    [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr icon);
+    static Icon MakeIcon(Color color, string mark) {
+        using (var bitmap = new Bitmap(32,32))
+        using (var g = Graphics.FromImage(bitmap))
+        using (var brush = new SolidBrush(color))
+        using (var font = new Font("Segoe UI Symbol", 18, FontStyle.Bold, GraphicsUnit.Pixel))
+        using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center }) {
+            g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            g.FillEllipse(brush, 1, 1, 30, 30);
+            g.DrawString(mark, font, Brushes.White, new RectangleF(0,0,32,32), format);
+            var handle = bitmap.GetHicon();
+            try { using (var icon = Icon.FromHandle(handle)) return (Icon)icon.Clone(); }
+            finally { DestroyIcon(handle); }
+        }
+    }
     readonly Label retry = new Label { Text = "Roblox 창을 확인한 뒤 자동 점프를 다시 켜세요.", AutoSize = true, Visible = false };
     readonly BlindWindow blind = new BlindWindow {
         FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, BackColor = Color.Black,
@@ -31,10 +49,39 @@ sealed class RobloxTools : Form {
     [DllImport("user32.dll")] static extern bool AllowSetForegroundWindow(int processId);
     readonly System.Threading.EventWaitHandle reopen;
     const string FocusHint = "트레이로 숨긴 뒤 Alt+Tab으로 Roblox를 선택하거나 게임 화면을 클릭하세요. Roblox가 활성 창일 때만 자동 점프합니다.";
-    const string Help = "1. 게임에 입장한 뒤 자동 점프를 켜고 Roblox 게임 화면을 클릭하세요.\n\n" +
-        "2. Roblox가 프로그램 최상단의 활성 창이어야 점프합니다. 가림막을 켜기 전에 캐릭터가 실제로 점프하는지 직접 확인하세요. 다른 창을 클릭하거나 Windows를 잠그면 입력은 멈춥니다.\n\n" +
-        "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 원을 끌어 이동하고 오른쪽 아래 빗금을 끌어 크기를 조절하세요. 이동 모드를 끄면 손잡이가 숨겨집니다.\n\n" +
-        "4. " + FocusHint + " 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
+    static readonly string[] topics = { "자동 점프", "화면 가림막", "이동 및 크기 조절", "트레이와 종료" };
+    static readonly string[] notes = {
+        "Roblox가 최상단 활성 창이어야 합니다.\n게임을 클릭한 뒤 실제로 점프하는지 확인하세요.\n\n초록 ▶ 입력 중　 노랑 Ⅱ 대기\n빨강 − 꺼짐　 빨강 ! 입력 실패",
+        "가림막을 켜면 게임 화면을 덮습니다.\nRoblox가 있는 가상 데스크톱에서만 표시됩니다.",
+        "왼쪽 위 원을 끌면 위치가 바뀝니다.\n오른쪽 아래 빗금을 끌면 크기가 바뀝니다.\n이동 모드를 끄면 손잡이가 숨겨집니다.",
+        "숨긴 뒤 Alt+Tab으로 Roblox를 선택하세요.\n트레이 아이콘에 마우스를 올리면 상태가 보입니다.\n\n더블클릭하면 제어 창을 다시 엽니다.\n완전히 끝내려면 트레이 메뉴에서 프로그램 종료를 선택하세요."
+    };
+    Button Hint(int topic) {
+        var button = new Button { Text = "?", AccessibleName = topics[topic] + " 설명", Size = new Size(28,28) };
+        tips.SetToolTip(button, notes[topic]);
+        button.Click += delegate { tips.Show(notes[topic], button, 0, button.Height, 15000); };
+        return button;
+    }
+    static Control Row(params Control[] controls) {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
+        foreach (var control in controls) { control.Anchor = AnchorStyles.Left; row.Controls.Add(control); }
+        return row;
+    }
+    void ShowHelp() {
+        using (var dialog = new Form { Text = "사용법 도움말", Font = Font, StartPosition = FormStartPosition.CenterParent,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false }) {
+            var list = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 310, AccessibleName = "도움말 주제" };
+            list.Items.AddRange(topics);
+            var body = new Label { AutoSize = true, MaximumSize = new Size(420,0), MinimumSize = new Size(350,128) };
+            list.SelectedIndexChanged += delegate { body.Text = notes[list.SelectedIndex]; };
+            list.SelectedIndex = 0;
+            var done = new Button { Text = "닫기", DialogResult = DialogResult.OK };
+            dialog.Controls.Add(Section("도움말 주제", list, body, done));
+            dialog.CancelButton = done;
+            dialog.ShowDialog(this);
+        }
+    }
 
     RobloxTools(System.Threading.EventWaitHandle reopen) {
         this.reopen = reopen;
@@ -49,19 +96,18 @@ sealed class RobloxTools : Form {
         var layout = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
             WrapContents = false, Padding = new Padding(18) };
         var help = new Button { Text = "사용법 도움말", AutoSize = true };
-        help.Click += delegate { MessageBox.Show(this, Help, "사용법", MessageBoxButtons.OK, MessageBoxIcon.Information); };
+        help.Click += delegate { ShowHelp(); };
         var hide = new Button { Text = "트레이로 숨기기", AutoSize = true };
         hide.Click += delegate { HideToTray(); };
         var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false };
-        actions.Controls.AddRange(new Control[] { hide, help });
-        var gripHint = new Label { Text = "왼쪽 위 원을 끌어 이동 · 오른쪽 아래 빗금으로 크기 조절", AutoSize = true };
-        layout.Controls.Add(Section("자동 점프", jump, status, retry));
-        layout.Controls.Add(Section("화면 가림막", cover, coverStatus, move, gripHint));
+        actions.Controls.AddRange(new Control[] { hide, Hint(3), help });
+        layout.Controls.Add(Section("자동 점프", Row(jump, Hint(0), status), retry));
+        layout.Controls.Add(Section("화면 가림막", Row(cover, Hint(1), coverStatus), Row(move, Hint(2))));
         layout.Controls.Add(actions);
         Controls.Add(layout);
         move.CheckedChanged += delegate { blind.MoveMode = move.Checked; blind.Invalidate(); };
-        move.Enabled = gripHint.Visible = false;
-        cover.CheckedChanged += delegate { move.Enabled = gripHint.Visible = cover.Checked; };
+        move.Enabled = false;
+        cover.CheckedChanged += delegate { move.Enabled = cover.Checked; };
         jump.CheckedChanged += delegate {
             nextJump = 0;
             if (jump.Checked) { failed = false; retry.Visible = false; lastInput = null; }
@@ -69,7 +115,7 @@ sealed class RobloxTools : Form {
         var menu = new ContextMenuStrip();
         menu.Items.Add("창 열기", null, delegate { RestoreWindow(); });
         menu.Items.Add("프로그램 종료", null, delegate { Application.Exit(); });
-        tray.Icon = SystemIcons.Application;
+        tray.Icon = off;
         tray.Text = status.Text;
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { RestoreWindow(); };
@@ -165,20 +211,26 @@ sealed class RobloxTools : Form {
                 tray.ShowBalloonTip(6000, "입력 실패로 중지", retry.Text, ToolTipIcon.Warning);
             }
         }
-        string state = "자동 점프 꺼짐";
+        string state = "OFF";
         if (failed) state = "입력 실패로 중지";
         else if (jump.Checked) {
             if (!running) state = "Roblox 실행 대기";
             else if (focused == 0) state = "Roblox를 선택하면 재개";
             else state = lastInput;
         }
+        if (jump.Checked) state = "ON · " + state;
+        if (failed) state = "OFF · " + state;
+        var icon = failed ? errorIcon : !jump.Checked ? off : focused == 0 ? waiting : on;
+        if (tray.Icon != icon) tray.Icon = icon;
+        status.ForeColor = icon == on ? Color.DarkGreen : icon == waiting ? Color.DarkGoldenrod : Color.Firebrick;
         if (status.Text != state) { status.Text = state; tray.Text = state; }
-        coverStatus.Text = !cover.Checked ? "가림막 꺼짐" : !running ? "Roblox 실행 대기" :
-            show ? "가림막 표시 중" : "다른 데스크톱에서 숨김";
+        coverStatus.Text = !cover.Checked ? "OFF" : !running ? "ON · Roblox 실행 대기" :
+            show ? "ON" : "ON · 다른 데스크톱에서 숨김";
+        coverStatus.ForeColor = cover.Checked ? Color.DarkGreen : Color.Firebrick;
         if (blind.Visible != show) blind.Visible = show;
     }
     protected override void Dispose(bool disposing) {
-        if (disposing && !IsDisposed) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); }
+        if (disposing && !IsDisposed) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); tips.Dispose(); off.Dispose(); on.Dispose(); waiting.Dispose(); errorIcon.Dispose(); }
         base.Dispose(disposing);
     }
     [STAThread] static int Main(string[] args) {
@@ -206,25 +258,25 @@ sealed class RobloxTools : Form {
                 int sends = 0;
                 Func<uint,bool> send = delegate { sends++; return true; };
                 ui.UpdateGameState(false, 0, false, send);
-                if (ui.tray.Text != "Roblox 실행 대기" || ui.coverStatus.Text != ui.tray.Text) return 2;
+                if (ui.tray.Text != "ON · Roblox 실행 대기" || ui.coverStatus.Text != ui.tray.Text || ui.tray.Icon != ui.waiting) return 2;
                 ui.UpdateGameState(true, 1, true, send);
                 var last = ui.status.Text;
                 ui.UpdateGameState(true, 0, false, send);
-                if (ui.tray.Text != "Roblox를 선택하면 재개" || ui.coverStatus.Text != "다른 데스크톱에서 숨김") return 3;
+                if (ui.tray.Text != "ON · Roblox를 선택하면 재개" || ui.coverStatus.Text != "ON · 다른 데스크톱에서 숨김" || ui.tray.Icon != ui.waiting) return 3;
                 ui.UpdateGameState(true, 1, true, send);
-                if (!last.StartsWith("마지막 입력 ") || ui.tray.Text != last || sends != 1) return 4;
+                if (!last.StartsWith("ON · 마지막 입력 ") || ui.tray.Text != last || sends != 1 || ui.tray.Icon != ui.on) return 4;
                 ui.nextJump = 0;
                 ui.UpdateGameState(true, 1, true, delegate { throw new InvalidOperationException(); });
                 ui.UpdateGameState(false, 0, false, send);
-                if (ui.Visible || ui.jump.Checked || ui.tray.Text != "입력 실패로 중지" || ui.status.Text != ui.tray.Text) return 5;
+                if (ui.Visible || ui.jump.Checked || ui.tray.Text != "OFF · 입력 실패로 중지" || ui.status.Text != ui.tray.Text || ui.tray.Icon != ui.errorIcon) return 5;
                 ui.jump.Checked = true;
                 ui.UpdateGameState(false, 0, false, send);
-                if (ui.tray.Text != "Roblox 실행 대기") return 6;
+                if (ui.tray.Text != "ON · Roblox 실행 대기") return 6;
                 ui.jump.Checked = ui.cover.Checked = false;
                 if (ui.move.Enabled || ui.move.Checked) return 7;
                 signal.Set();
                 ui.Tick(null, EventArgs.Empty);
-                return ui.Visible && !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && !ui.jump.Checked ? 0 : 1;
+                return ui.Visible && !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && ui.tray.Icon == ui.off && !ui.jump.Checked ? 0 : 1;
             }
             Application.Run(ui);
             }
