@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
@@ -19,10 +19,11 @@ sealed class RobloxTools : Form {
     readonly Random random = new Random();
     readonly Stopwatch clock = Stopwatch.StartNew();
     long nextJump;
+    const string FocusHint = "트레이로 숨긴 뒤 Alt+Tab으로 Roblox를 선택하거나 게임 화면을 클릭하세요. Roblox가 활성 창일 때만 자동 점프합니다.";
     const string Help = "1. 게임에 입장한 뒤 자동 점프를 켜고 Roblox 게임 화면을 클릭하세요.\n\n" +
         "2. Roblox가 프로그램 최상단의 활성 창이어야 점프합니다. 가림막을 켜기 전에 캐릭터가 실제로 점프하는지 직접 확인하세요. 다른 창을 클릭하거나 Windows를 잠그면 입력은 멈춥니다.\n\n" +
         "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 점으로 이동하고 오른쪽 아래 점으로 크기를 조절하세요. 이동 모드를 끄면 점이 사라집니다.\n\n" +
-        "4. 트레이로 숨긴 뒤에도 기능은 계속됩니다. 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
+        "4. " + FocusHint + " 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
 
     RobloxTools() {
         Text = "Roblox 점프와 가림막";
@@ -37,7 +38,7 @@ sealed class RobloxTools : Form {
         var help = new Button { Text = "사용법 도움말", AutoSize = true };
         help.Click += delegate { MessageBox.Show(this, Help, "사용법", MessageBoxButtons.OK, MessageBoxIcon.Information); };
         var hide = new Button { Text = "트레이로 숨기기", AutoSize = true };
-        hide.Click += delegate { Hide(); };
+        hide.Click += delegate { HideToTray(); };
         layout.Controls.AddRange(new Control[] { jump, status, cover, move, help, hide });
         Controls.Add(layout);
         move.CheckedChanged += delegate { blind.MoveMode = move.Checked; blind.Invalidate(); };
@@ -50,14 +51,19 @@ sealed class RobloxTools : Form {
         tray.ContextMenuStrip = menu;
         tray.DoubleClick += delegate { RestoreWindow(); };
         tray.Visible = true;
-        Resize += delegate { if (WindowState == FormWindowState.Minimized) Hide(); };
+        Resize += delegate { if (WindowState == FormWindowState.Minimized) HideToTray(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
-            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideToTray(); }
         };
         timer.Tick += Tick;
         timer.Start();
     }
-    void RestoreWindow() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    void HideToTray() {
+        if (!Visible) return;
+        Hide();
+        if (jump.Checked) tray.ShowBalloonTip(6000, "자동 점프 안내", FocusHint, ToolTipIcon.Info);
+    }
+    void RestoreWindow() { WindowState = FormWindowState.Normal; Show(); Activate(); }
     void Tick(object sender, EventArgs e) {
         bool show = false;
         bool due = jump.Checked && clock.ElapsedMilliseconds >= nextJump;
