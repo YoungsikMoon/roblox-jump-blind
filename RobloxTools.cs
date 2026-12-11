@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using System.Reflection;
 
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
@@ -19,13 +19,15 @@ sealed class RobloxTools : Form {
     readonly Random random = new Random();
     readonly Stopwatch clock = Stopwatch.StartNew();
     long nextJump;
+    readonly System.Threading.EventWaitHandle reopen;
     const string FocusHint = "트레이로 숨긴 뒤 Alt+Tab으로 Roblox를 선택하거나 게임 화면을 클릭하세요. Roblox가 활성 창일 때만 자동 점프합니다.";
     const string Help = "1. 게임에 입장한 뒤 자동 점프를 켜고 Roblox 게임 화면을 클릭하세요.\n\n" +
         "2. Roblox가 프로그램 최상단의 활성 창이어야 점프합니다. 가림막을 켜기 전에 캐릭터가 실제로 점프하는지 직접 확인하세요. 다른 창을 클릭하거나 Windows를 잠그면 입력은 멈춥니다.\n\n" +
         "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 원을 끌어 이동하고 오른쪽 아래 빗금을 끌어 크기를 조절하세요. 이동 모드를 끄면 손잡이가 숨겨집니다.\n\n" +
         "4. " + FocusHint + " 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
 
-    RobloxTools() {
+    RobloxTools(System.Threading.EventWaitHandle reopen) {
+        this.reopen = reopen;
         Text = "Roblox 점프와 가림막";
         Font = new Font("Malgun Gothic", 10);
         AutoSize = true;
@@ -51,7 +53,7 @@ sealed class RobloxTools : Form {
         jump.CheckedChanged += delegate { nextJump = 0; status.Text = jump.Checked ? "게임 창 활성화 대기" : "자동 점프 꺼짐"; };
         var menu = new ContextMenuStrip();
         menu.Items.Add("창 열기", null, delegate { RestoreWindow(); });
-        menu.Items.Add("종료", null, delegate { Application.Exit(); });
+        menu.Items.Add("프로그램 종료", null, delegate { Application.Exit(); });
         tray.Icon = SystemIcons.Application;
         tray.Text = Text;
         tray.ContextMenuStrip = menu;
@@ -59,7 +61,10 @@ sealed class RobloxTools : Form {
         tray.Visible = true;
         Resize += delegate { if (WindowState == FormWindowState.Minimized) HideToTray(); };
         FormClosing += delegate(object sender, FormClosingEventArgs e) {
-            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; HideToTray(); }
+            if (e.CloseReason != CloseReason.UserClosing) return;
+            var choice = ChooseCloseAction();
+            e.Cancel = choice != DialogResult.OK;
+            if (choice == DialogResult.Retry) HideToTray();
         };
         timer.Tick += Tick;
         timer.Start();
@@ -73,13 +78,36 @@ sealed class RobloxTools : Form {
         panel.Controls.AddRange(items);
         return panel;
     }
+    DialogResult ChooseCloseAction() {
+        using (var dialog = new Form { Text = "창을 닫을까요?", Font = Font,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false, ShowInTaskbar = false,
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink }) {
+            var body = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+                WrapContents = false, Padding = new Padding(16) };
+            body.Controls.Add(new Label { AutoSize = true, Text = "숨기면 설정한 기능이 계속 실행됩니다.\n종료하면 자동 점프와 가림막이 모두 꺼집니다." });
+            var actions = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0,12,0,0) };
+            var hide = new Button { AutoSize = true, Text = "트레이로 숨기기", DialogResult = DialogResult.Retry };
+            var exit = new Button { AutoSize = true, Text = "프로그램 종료", DialogResult = DialogResult.OK };
+            var cancel = new Button { AutoSize = true, Text = "취소", DialogResult = DialogResult.Cancel };
+            actions.Controls.AddRange(new Control[] { hide, exit, cancel });
+            body.Controls.Add(actions);
+            dialog.Controls.Add(body);
+            dialog.AcceptButton = hide;
+            dialog.CancelButton = cancel;
+            return dialog.ShowDialog(this);
+        }
+    }
     void HideToTray() {
         if (!Visible) return;
         Hide();
-        if (jump.Checked) tray.ShowBalloonTip(6000, "자동 점프 안내", FocusHint, ToolTipIcon.Info);
+        tray.ShowBalloonTip(6000, "작업 표시줄 트레이로 숨겼습니다",
+            "시계 옆 아이콘을 더블클릭하거나 프로그램을 다시 실행하면 창이 열립니다." +
+            (jump.Checked ? "\n" + FocusHint : ""), ToolTipIcon.Info);
     }
     void RestoreWindow() { WindowState = FormWindowState.Normal; Show(); Activate(); }
     void Tick(object sender, EventArgs e) {
+        if (reopen.WaitOne(0) && Enabled) RestoreWindow();
         bool show = false;
         bool due = jump.Checked && clock.ElapsedMilliseconds >= nextJump;
         if (cover.Checked || due) {
@@ -103,18 +131,28 @@ sealed class RobloxTools : Form {
         if (blind.Visible != show) blind.Visible = show;
     }
     protected override void Dispose(bool disposing) {
-        if (disposing) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); }
+        if (disposing && !IsDisposed) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); }
         base.Dispose(disposing);
     }
     [STAThread] static int Main(string[] args) {
         Application.EnableVisualStyles();
-        using (var ui = new RobloxTools()) {
-            if (args.Length == 1 && args[0] == "--self-test") {
+        bool test = args.Length == 1 && args[0] == "--self-test";
+        bool first;
+        using (var signal = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.AutoReset,
+                test ? null : @"Local\YoungsikMoon.RobloxJumpBlind.Reopen", out first)) {
+            if (!test && !first) { signal.Set(); return 0; }
+            using (var ui = new RobloxTools(signal)) {
+            if (test) {
                 ui.move.Checked = false;
+                ui.Show();
+                ui.HideToTray();
+                if (ui.Visible) return 1;
+                signal.Set();
                 ui.Tick(null, EventArgs.Empty);
-                return !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && !ui.jump.Checked ? 0 : 1;
+                return ui.Visible && !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && !ui.jump.Checked ? 0 : 1;
             }
             Application.Run(ui);
+            }
         }
         return 0;
     }
