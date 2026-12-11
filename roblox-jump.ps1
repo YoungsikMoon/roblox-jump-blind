@@ -30,12 +30,15 @@ public static class JumpTest {
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint id);
     [DllImport("user32.dll", SetLastError=true)]
     static extern uint SendInput(uint count, Input[] inputs, int size);
+    public static bool IsForeground(uint gameId) {
+        uint foregroundId;
+        return GetWindowThreadProcessId(GetForegroundWindow(), out foregroundId) != 0 && foregroundId == gameId;
+    }
     public static bool TryJump(uint gameId) {
         int size = Marshal.SizeOf(typeof(Input));
         if (size != (IntPtr.Size == 8 ? 40 : 28))
             throw new InvalidOperationException("Unsupported INPUT layout.");
-        uint foregroundId;
-        if (GetWindowThreadProcessId(GetForegroundWindow(), out foregroundId) == 0 || foregroundId != gameId)
+        if (!IsForeground(gameId))
             return false;
         var key = new Input { type = 1 };
         key.payload.key.scan = 0x39;
