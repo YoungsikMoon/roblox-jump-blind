@@ -1,0 +1,100 @@
+using System;
+using System.Diagnostics;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Reflection;
+
+[assembly: AssemblyVersion("1.0.0.0")]
+sealed class RobloxTools : Form {
+    readonly CheckBox jump = new CheckBox { Text = "자동 점프 켜기 (2~6초 간격)", AutoSize = true };
+    readonly CheckBox cover = new CheckBox { Text = "게임 화면 가리기", AutoSize = true };
+    readonly CheckBox move = new CheckBox { Text = "가림막 이동 및 크기 조절", Checked = true, AutoSize = true };
+    readonly Label status = new Label { Text = "자동 점프 꺼짐", AutoSize = true };
+    readonly BlindWindow blind = new BlindWindow {
+        FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false, BackColor = Color.Black,
+        TopMost = true, ClientSize = new Size(640,360), MinimumSize = new Size(32,32)
+    };
+    readonly Timer timer = new Timer { Interval = 200 };
+    readonly NotifyIcon tray = new NotifyIcon();
+    readonly Random random = new Random();
+    readonly Stopwatch clock = Stopwatch.StartNew();
+    long nextJump;
+    const string Help = "1. 게임에 입장한 뒤 자동 점프를 켜고 Roblox 게임 화면을 클릭하세요.\n\n" +
+        "2. Roblox가 프로그램 최상단의 활성 창이어야 점프합니다. 가림막을 켜기 전에 캐릭터가 실제로 점프하는지 직접 확인하세요. 다른 창을 클릭하거나 Windows를 잠그면 입력은 멈춥니다.\n\n" +
+        "3. 게임 화면 가리기를 켜면 Roblox가 있는 가상 데스크톱에 가림막이 표시됩니다. 왼쪽 위 점으로 이동하고 오른쪽 아래 점으로 크기를 조절하세요. 이동 모드를 끄면 점이 사라집니다.\n\n" +
+        "4. 트레이로 숨긴 뒤에도 기능은 계속됩니다. 트레이 아이콘을 더블클릭하면 창을 다시 열 수 있습니다. 완전히 끝내려면 트레이 메뉴에서 종료를 선택하세요.";
+
+    RobloxTools() {
+        Text = "Roblox 점프와 가림막";
+        Font = new Font("Malgun Gothic", 10);
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        var layout = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown,
+            WrapContents = false, Padding = new Padding(16) };
+        var help = new Button { Text = "사용법 도움말", AutoSize = true };
+        help.Click += delegate { MessageBox.Show(this, Help, "사용법", MessageBoxButtons.OK, MessageBoxIcon.Information); };
+        var hide = new Button { Text = "트레이로 숨기기", AutoSize = true };
+        hide.Click += delegate { Hide(); };
+        layout.Controls.AddRange(new Control[] { jump, status, cover, move, help, hide });
+        Controls.Add(layout);
+        move.CheckedChanged += delegate { blind.MoveMode = move.Checked; blind.Invalidate(); };
+        jump.CheckedChanged += delegate { nextJump = 0; status.Text = jump.Checked ? "게임 창 활성화 대기" : "자동 점프 꺼짐"; };
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("창 열기", null, delegate { RestoreWindow(); });
+        menu.Items.Add("종료", null, delegate { Application.Exit(); });
+        tray.Icon = SystemIcons.Application;
+        tray.Text = Text;
+        tray.ContextMenuStrip = menu;
+        tray.DoubleClick += delegate { RestoreWindow(); };
+        tray.Visible = true;
+        Resize += delegate { if (WindowState == FormWindowState.Minimized) Hide(); };
+        FormClosing += delegate(object sender, FormClosingEventArgs e) {
+            if (e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; Hide(); }
+        };
+        timer.Tick += Tick;
+        timer.Start();
+    }
+    void RestoreWindow() { Show(); WindowState = FormWindowState.Normal; Activate(); }
+    void Tick(object sender, EventArgs e) {
+        bool show = false;
+        bool due = jump.Checked && clock.ElapsedMilliseconds >= nextJump;
+        if (cover.Checked || due) {
+            foreach (var game in Process.GetProcessesByName("RobloxPlayerBeta")) using (game) {
+                if (game.HasExited) continue;
+                if (cover.Checked) show |= blind.OnCurrentDesktop(game.MainWindowHandle);
+                if (!due) continue;
+                try {
+                    if (!JumpTest.TryJump((uint)game.Id)) continue;
+                    nextJump = clock.ElapsedMilliseconds + random.Next(1900, 5901);
+                    status.Text = "마지막 입력 " + DateTime.Now.ToLongTimeString();
+                    due = false;
+                } catch (InvalidOperationException error) {
+                    jump.Checked = false;
+                    status.Text = error.Message;
+                    due = false;
+                }
+            }
+        }
+        if (due) status.Text = "게임 창 활성화 대기";
+        if (blind.Visible != show) blind.Visible = show;
+    }
+    protected override void Dispose(bool disposing) {
+        if (disposing) { timer.Dispose(); tray.Visible = false; tray.ContextMenuStrip.Dispose(); tray.Dispose(); blind.Dispose(); }
+        base.Dispose(disposing);
+    }
+    [STAThread] static int Main(string[] args) {
+        Application.EnableVisualStyles();
+        using (var ui = new RobloxTools()) {
+            if (args.Length == 1 && args[0] == "--self-test") {
+                ui.move.Checked = false;
+                ui.Tick(null, EventArgs.Empty);
+                return !ui.blind.MoveMode && !ui.blind.Visible && ui.tray.Visible && !ui.jump.Checked ? 0 : 1;
+            }
+            Application.Run(ui);
+        }
+        return 0;
+    }
+}
