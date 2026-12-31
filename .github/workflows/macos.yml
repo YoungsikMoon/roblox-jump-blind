@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'macos/**'
+      - '.github/workflows/macos.yml'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +12,11 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.host }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -21,6 +26,6 @@ jobs:
         run: bash macos/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: RobloxTools-macOS
+          name: RobloxTools-macOS-${{ runner.arch }}
           path: RobloxTools-macOS.zip
           if-no-files-found: error
