@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>RobloxTools</string>
+    <key>CFBundleDisplayName</key><string>Roblox 점프와 가림막</string>
+    <key>CFBundleIdentifier</key><string>io.github.youngsikmoon.RobloxJumpBlind</string>
+    <key>CFBundleExecutable</key><string>RobloxTools</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleShortVersionString</key><string>1.7.0</string>
+    <key>CFBundleVersion</key><string>1.7.0</string>
+    <key>CFBundleDevelopmentRegion</key><string>ko</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <key>LSUIElement</key><true/>
+    <key>LSMultipleInstancesProhibited</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+</dict>
+</plist>
