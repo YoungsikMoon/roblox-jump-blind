@@ -7,7 +7,7 @@ using System.Net;
 using System.Web.Script.Serialization;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.7.0.0")]
 sealed class RobloxTools : Form {
     readonly CheckBox jump = new CheckBox { Text = "자동 점프", AutoSize = true };
     readonly CheckBox cover = new CheckBox { Text = "화면 가림막", AutoSize = true };
@@ -459,7 +459,7 @@ sealed class RobloxTools : Form {
             }
             using (var ui = new RobloxTools(signal)) {
             if (test) {
-                ui.NotifyUpdate(ParseRelease("{\"tag_name\":\"v1.6.0\"}"));
+                ui.NotifyUpdate(ParseRelease("{\"tag_name\":\"v" + ui.notifiedVersion.ToString(3) + "\"}"));
                 if (ui.updateNotice.Visible || ParseRelease("{\"tag_name\":\"v2.0.0-beta\"}") != null) return 8;
                 ui.NotifyUpdate(ParseRelease("{\"tag_name\":\"v1.10.0\"}"));
                 if (!ui.updateNotice.Visible || !ui.updateLink.Text.Contains("1.10.0")) return 9;
