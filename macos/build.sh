@@ -13,8 +13,12 @@ for arch in arm64 x86_64; do
 done
 bin="$app/Contents/MacOS/RobloxTools"
 xcrun lipo -create "$build/arm64" "$build/x86_64" -output "$bin"
-xcrun lipo -verify_arch arm64 x86_64 "$bin"
+xcrun lipo "$bin" -verify_arch arm64 x86_64
+xcrun lipo "$bin" -archs
 codesign --force --sign - "$app"
 codesign --verify --strict --verbose "$app"
 "$bin" --self-test
+if [[ "$(uname -m)" == arm64 ]] && arch -x86_64 /usr/bin/true 2>/dev/null; then
+  arch -x86_64 "$bin" --self-test
+fi
 ditto -c -k --keepParent "$app" RobloxTools-macOS.zip

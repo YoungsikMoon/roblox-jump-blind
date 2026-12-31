@@ -32,6 +32,7 @@ private struct Jump {
     var enabled = false
     var state = JumpState.off
     var nextInput: TimeInterval = 0
+    var lastInput = ""
 
     mutating func tick(running: Bool, foreground: pid_t?, trusted: Bool, now: TimeInterval,
                        send: (pid_t) -> Bool) {
@@ -43,13 +44,14 @@ private struct Jump {
         }
         guard running else { state = .missing; return }
         guard let pid = foreground else { state = .waiting; return }
-        guard now >= nextInput else { return }
+        guard now >= nextInput else { state = .sent(lastInput); return }
         guard send(pid) else {
             enabled = false
             state = .failed
             return
         }
-        state = .sent(Date().formatted(date: .omitted, time: .standard))
+        lastInput = Date().formatted(date: .omitted, time: .standard)
+        state = .sent(lastInput)
         nextInput = now + Double.random(in: 2...6)
     }
 }
@@ -244,9 +246,11 @@ private struct HelpView: View {
         blind.backgroundColor = .black
         blind.hasShadow = false
         blind.hidesOnDeactivate = false
-        blind.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        blind.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         blind.level = .floating
         blind.contentView = grips
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(spaceChanged),
+            name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         let menu = NSMenu()
         menu.addItem(menuStatus)
         menu.addItem(.separator())
@@ -269,6 +273,9 @@ private struct HelpView: View {
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
     }
+    @objc func spaceChanged() { blind.orderOut(nil) }
+    func windowDidBecomeKey(_ notification: Notification) { window.level = .floating }
+    func windowDidResignKey(_ notification: Notification) { window.level = .normal }
     func hideWindow() {
         window.orderOut(nil)
         if jump.enabled { item.button?.toolTip = "⌘Tab으로 Roblox를 선택하세요" }
@@ -408,8 +415,16 @@ private struct HelpView: View {
             precondition(jump.state == .waiting && sent == 0)
             jump.tick(running: true, foreground: 42, trusted: true, now: 2, send: send)
             precondition(sent == 1 && (4...8).contains(jump.nextInput))
+            let active = jump.state
+            jump.tick(running: true, foreground: nil, trusted: true, now: 2.5, send: send)
+            precondition(jump.state == .waiting)
+            jump.tick(running: true, foreground: 42, trusted: true, now: 3, send: send)
+            precondition(jump.state == active && sent == 1)
             jump.tick(running: true, foreground: 42, trusted: false, now: 10, send: send)
             precondition(!jump.enabled && jump.state == .permission && sent == 1)
+            jump = Jump(enabled: true)
+            jump.tick(running: true, foreground: 42, trusted: true, now: 11, send: { _ in false })
+            precondition(!jump.enabled && jump.state == .failed)
             let ui = Controller()
             let view = NSHostingView(rootView: Controls(app: ui))
             precondition(view.fittingSize.width >= 480 && view.fittingSize.height > 0)
